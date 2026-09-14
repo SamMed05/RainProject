@@ -34,6 +34,13 @@
 #define IDC_STATIC_INTENSITY            1014
 #define IDC_STATIC_INTENSITY_LOW        1015
 #define IDC_STATIC_INTENSITY_HIGH       1016
+#define IDC_CHECK_AUTO_WEATHER          1017
+#define IDC_EDIT_LOCATION               1018
+#define IDC_BUTTON_SEARCH_LOC           1019
+#define IDC_STATIC_WEATHER_STATUS       1020
+#define IDC_STATIC_LOC                  1021
+#define IDC_EDIT_AUTO_WEATHER_INTERVAL 1022
+#define IDC_STATIC_INTERVAL             1023
 // The About dialog.
 #define IDC_ABOUT_TITLE                 1030
 #define IDC_ABOUT_VERSION               1031

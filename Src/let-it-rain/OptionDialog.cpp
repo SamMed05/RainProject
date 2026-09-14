@@ -6,6 +6,7 @@
 #include "loc.h"
 #include "Resource.h"
 #include "SettingsManager.h"
+#include "WeatherManager.h"
 
 OptionsDialog* OptionsDialog::pThis;
 std::vector<CallBackWindow*> OptionsDialog::subscribers;
@@ -17,7 +18,10 @@ OptionsDialog::OptionsDialog(const HINSTANCE hInstance,
                              const ParticleType partType,
                              const bool startWithWindows,
                              const bool allowHide,
-                             const bool simpleSnowHeap)
+                             const bool simpleSnowHeap,
+                             const bool autoWeather,
+                             const std::wstring& manualLocation,
+                             const int autoWeatherIntervalMinutes)
 	: hInstance(hInstance),
 	  hDialog(nullptr),
 	  MaxParticles(maxParticles),
@@ -26,7 +30,10 @@ OptionsDialog::OptionsDialog(const HINSTANCE hInstance,
 	  PartType(partType),
 	  StartWithWindows(startWithWindows),
 	  AllowHide(allowHide),
-	  SimpleSnowHeap(simpleSnowHeap)
+	  SimpleSnowHeap(simpleSnowHeap),
+	  AutoWeather(autoWeather),
+	  ManualLocation(manualLocation),
+	  AutoWeatherIntervalMinutes(autoWeatherIntervalMinutes)
 {
 	pThis = this;
 }
@@ -64,6 +71,9 @@ static void LocalizeDialog(const HWND hWnd)
 		{ IDC_STATIC_WIND_RIGHT,     IDS_WIND_RIGHT },
 		{ IDC_CHECK_SIMPLE_SNOW,     IDS_SIMPLE_SNOW },
 		{ IDC_BUTTON_SHOW_COLOR,     IDS_CHANGE_COLOR },
+		{ IDC_CHECK_AUTO_WEATHER,    IDS_AUTO_WEATHER },
+		{ IDC_STATIC_LOC,            IDS_LOCATION_LABEL },
+		{ IDC_BUTTON_SEARCH_LOC,     IDS_SEARCH_BUTTON },
 		{ IDC_CHECK_ALLOW_HIDE,      IDS_ALLOW_HIDE },
 		{ IDC_CHECK_STARTUP,         IDS_STARTUP },
 	};
@@ -97,11 +107,89 @@ void OptionsDialog::Show() const
 {
 	ShowWindow(hDialog, SW_SHOW);
 	SetForegroundWindow(hDialog);
+	if (AutoWeather)
+	{
+		const_cast<OptionsDialog*>(this)->RefreshWeatherStatus();
+	}
 }
 
 void OptionsDialog::ApplyTheme() const
 {
 	if (hDialog) ThemeDialog(hDialog);
+}
+
+void OptionsDialog::RefreshWeatherStatus()
+{
+	if (!hDialog) return;
+	SetDlgItemText(hDialog, IDC_STATIC_WEATHER_STATUS, T(IDS_WEATHER_DETECTING));
+	WeatherManager::FetchWeatherAsync(ManualLocation, [](const WeatherReport& report)
+	{
+		if (pThis && pThis->hDialog)
+		{
+			// Store raw status text to restore it after the checkmark expires
+			pThis->lastStatusText = report.statusText;
+			
+			std::wstring displayText = report.statusText;
+			if (report.success)
+			{
+				// Append visual checkmark feedback (✓)
+				displayText += L" \u2713";
+				// Trigger a 2-second timer to clear the checkmark
+				SetTimer(pThis->hDialog, TIMER_REMOVE_TICK, 2000, nullptr);
+			}
+
+			SetDlgItemText(pThis->hDialog, IDC_STATIC_WEATHER_STATUS, displayText.c_str());
+
+			if (report.success)
+			{
+				if (pThis->ManualLocation.empty() && !report.locationName.empty())
+				{
+					SetDlgItemText(pThis->hDialog, IDC_EDIT_LOCATION, report.locationName.c_str());
+				}
+			}
+			if (pThis->AutoWeather)
+			{
+				if (report.status == WeatherStatus::RAIN)
+				{
+					pThis->PartType = RAIN;
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO1), BM_SETCHECK, BST_CHECKED, 0);
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO2), BM_SETCHECK, BST_UNCHECKED, 0);
+					SetSnowUiVisible(pThis->hDialog, false);
+				}
+				else if (report.status == WeatherStatus::SNOW)
+				{
+					pThis->PartType = SNOW;
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO1), BM_SETCHECK, BST_UNCHECKED, 0);
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO2), BM_SETCHECK, BST_CHECKED, 0);
+					SetSnowUiVisible(pThis->hDialog, true);
+				}
+				else if (report.status == WeatherStatus::CLEAR)
+				{
+					pThis->PartType = NONE;
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO1), BM_SETCHECK, BST_UNCHECKED, 0);
+					SendMessage(GetDlgItem(pThis->hDialog, IDC_RADIO2), BM_SETCHECK, BST_UNCHECKED, 0);
+				}
+				for (CallBackWindow* subscriber : subscribers)
+				{
+					subscriber->UpdateParticleType(pThis->PartType);
+				}
+			}
+		}
+	});
+}
+
+static LRESULT CALLBACK LocationEditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, 
+                                                 LPARAM lParam, UINT_PTR /*uIdSubclass*/, DWORD_PTR /*dwRefData*/)
+{
+    if (uMsg == WM_KEYDOWN && wParam == VK_RETURN)
+    {
+        HWND hDlg = GetParent(hWnd);
+        // Simulate click on search button
+        SendMessage(hDlg, WM_COMMAND, MAKEWPARAM(IDC_BUTTON_SEARCH_LOC, BN_CLICKED), 
+                    reinterpret_cast<LPARAM>(GetDlgItem(hDlg, IDC_BUTTON_SEARCH_LOC)));
+        return 0; // Prevent Windows acoustic beep
+    }
+    return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }
 
 LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, const WPARAM wParam,
@@ -111,6 +199,7 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 	{
 	case WM_INITDIALOG:
 		{
+			pThis->hDialog = hWnd;
 			// Before anything measures or paints a control.
 			LocalizeDialog(hWnd);
 
@@ -129,7 +218,7 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 			{
 				SendMessage(GetDlgItem(hWnd, IDC_RADIO1), BM_SETCHECK, BST_CHECKED, 0);
 			}
-			else
+			else if (pThis->PartType == SNOW)
 			{
 				SendMessage(GetDlgItem(hWnd, IDC_RADIO2), BM_SETCHECK, BST_CHECKED, 0);
 			}
@@ -148,13 +237,46 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 			SendMessage(GetDlgItem(hWnd, IDC_CHECK_ALLOW_HIDE), BM_SETCHECK,
 				pThis->AllowHide ? BST_CHECKED : BST_UNCHECKED, 0);
 
+			// Initialize location edit box
+			SetDlgItemText(hWnd, IDC_EDIT_LOCATION, pThis->ManualLocation.c_str());
+
+			// Initialize auto weather checkbox
+			SendMessage(GetDlgItem(hWnd, IDC_CHECK_AUTO_WEATHER), BM_SETCHECK,
+				pThis->AutoWeather ? BST_CHECKED : BST_UNCHECKED, 0);
+
+			EnableWindow(GetDlgItem(hWnd, IDC_RADIO1), !pThis->AutoWeather);
+			EnableWindow(GetDlgItem(hWnd, IDC_RADIO2), !pThis->AutoWeather);
+
+			// Set initial interval value and match AutoWeather enable/disable state
+			SetDlgItemInt(hWnd, IDC_EDIT_AUTO_WEATHER_INTERVAL, pThis->AutoWeatherIntervalMinutes, FALSE);
+			EnableWindow(GetDlgItem(hWnd, IDC_EDIT_AUTO_WEATHER_INTERVAL), pThis->AutoWeather);
+
+			if (pThis->AutoWeather)
+			{
+				pThis->RefreshWeatherStatus();
+			}
+			else
+			{
+				SetDlgItemText(hWnd, IDC_STATIC_WEATHER_STATUS, L"");
+			}
+
 			// Same as the About box: no focus rectangle on whichever control the
 			// dialog manager happens to focus, until the user reaches for Tab.
 			SendMessage(hWnd, WM_UPDATEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS), 0);
+			SetWindowSubclass(GetDlgItem(hWnd, IDC_EDIT_LOCATION), LocationEditSubclassProc, 0, 0);
 
 			ThemeDialog(hWnd);
 		}
 		return TRUE;
+	case WM_TIMER:
+		if (wParam == TIMER_REMOVE_TICK)
+		{
+			KillTimer(hWnd, TIMER_REMOVE_TICK);
+			// Restore original weather status text without the checkmark
+			SetDlgItemText(hWnd, IDC_STATIC_WEATHER_STATUS, pThis->lastStatusText.c_str());
+			return TRUE;
+		}
+		return FALSE;
 	case WM_NOTIFY:
 		{
 			// Check boxes and radio buttons paint their own label and ignore the
@@ -191,6 +313,7 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 	case WM_COMMAND:
 	{
 		const int controlId = LOWORD(wParam);
+		const bool searchByEnter = controlId == IDOK && GetFocus() == GetDlgItem(hWnd, IDC_EDIT_LOCATION);
 		if (controlId == IDC_BUTTON_SHOW_COLOR)
 		{
 			CHOOSECOLOR cc;
@@ -259,6 +382,58 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 				subscriber->UpdateSnowHeapMode(pThis->SimpleSnowHeap);
 			}
 		}
+		else if ((controlId == IDC_BUTTON_SEARCH_LOC && HIWORD(wParam) == BN_CLICKED) || searchByEnter)
+		{
+			wchar_t locBuf[256] = {};
+			GetDlgItemText(hWnd, IDC_EDIT_LOCATION, locBuf, 256);
+			pThis->ManualLocation = locBuf;
+			for (CallBackWindow* subscriber : subscribers)
+			{
+				subscriber->UpdateManualLocation(pThis->ManualLocation);
+			}
+			pThis->RefreshWeatherStatus();
+		}
+		else if (controlId == IDC_CHECK_AUTO_WEATHER && HIWORD(wParam) == BN_CLICKED)
+		{
+			const LRESULT checkState = SendMessage(GetDlgItem(hWnd, IDC_CHECK_AUTO_WEATHER), BM_GETCHECK, 0, 0);
+			pThis->AutoWeather = (checkState == BST_CHECKED);
+			EnableWindow(GetDlgItem(hWnd, IDC_RADIO1), !pThis->AutoWeather);
+			EnableWindow(GetDlgItem(hWnd, IDC_RADIO2), !pThis->AutoWeather);
+			EnableWindow(GetDlgItem(hWnd, IDC_EDIT_AUTO_WEATHER_INTERVAL), pThis->AutoWeather); // Call for the interval edit control
+
+			for (CallBackWindow* subscriber : subscribers)
+			{
+				subscriber->UpdateAutoWeather(pThis->AutoWeather);
+			}
+			if (pThis->AutoWeather)
+			{
+				pThis->RefreshWeatherStatus();
+			}
+			else
+			{
+				pThis->PartType = (SendMessage(GetDlgItem(hWnd, IDC_RADIO2), BM_GETCHECK, 0, 0) == BST_CHECKED) ? SNOW : RAIN;
+				SendMessage(GetDlgItem(hWnd, pThis->PartType == SNOW ? IDC_RADIO2 : IDC_RADIO1), BM_SETCHECK, BST_CHECKED, 0);
+				SetSnowUiVisible(hWnd, pThis->PartType == SNOW);
+				for (CallBackWindow* subscriber : subscribers)
+				{
+					subscriber->UpdateParticleType(pThis->PartType);
+				}
+				SetDlgItemText(hWnd, IDC_STATIC_WEATHER_STATUS, L"");
+			}
+		}
+		else if (controlId == IDC_EDIT_AUTO_WEATHER_INTERVAL && HIWORD(wParam) == EN_CHANGE)
+		{
+			BOOL translated = FALSE;
+			UINT val = GetDlgItemInt(hWnd, IDC_EDIT_AUTO_WEATHER_INTERVAL, &translated, FALSE);
+			if (translated && val > 0)
+			{
+				pThis->AutoWeatherIntervalMinutes = static_cast<int>(val);
+				for (CallBackWindow* subscriber : subscribers)
+				{
+					subscriber->UpdateAutoWeatherInterval(pThis->AutoWeatherIntervalMinutes);
+				}
+			}
+		}
 		return TRUE;
 	}
 	// Windows themes a control's glyphs once ThemeDialog has named the dark
@@ -266,6 +441,11 @@ LRESULT CALLBACK OptionsDialog::DialogProc(const HWND hWnd, const UINT message, 
 	// these do. Returning the brush handle from a dialog procedure is the
 	// documented way to set it.
 	case WM_CTLCOLORDLG:
+		return reinterpret_cast<LRESULT>(ThemeBrush());
+	case WM_CTLCOLOREDIT:
+		SetBkMode(reinterpret_cast<HDC>(wParam), OPAQUE);
+		SetBkColor(reinterpret_cast<HDC>(wParam), IsDarkMode() ? DARK_BG : GetSysColor(COLOR_WINDOW));
+		SetTextColor(reinterpret_cast<HDC>(wParam), IsDarkMode() ? DARK_FG : GetSysColor(COLOR_WINDOWTEXT));
 		return reinterpret_cast<LRESULT>(ThemeBrush());
 	case WM_CTLCOLORSTATIC: // labels, and the text beside a checkbox or radio
 	case WM_CTLCOLORBTN:

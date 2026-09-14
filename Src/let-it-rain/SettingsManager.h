@@ -7,6 +7,7 @@ enum ParticleType
 {
 	RAIN = 0,
 	SNOW = 1,
+	NONE = 2
 };
 
 class Setting
@@ -20,6 +21,9 @@ public:
 	bool StartWithWindows;
 	bool AllowHide;
 	bool SimpleSnowHeap;
+	bool AutoWeather;
+	std::wstring ManualLocation;
+	int AutoWeatherIntervalMinutes;
 
 	explicit Setting(const int maxParticles = 10,
 		const int windSpeed = 3,
@@ -27,8 +31,12 @@ public:
 		const ParticleType partType = RAIN,
 		const bool startWithWindows = false,
 		const bool allowHide = false,
-		const bool simpleSnowHeap = true)
-		: MaxParticles(maxParticles), WindSpeed(windSpeed), ParticleColor(ParticleColor), PartType(partType), StartWithWindows(startWithWindows), AllowHide(allowHide), SimpleSnowHeap(simpleSnowHeap)
+		const bool simpleSnowHeap = true,
+		const bool autoWeather = false,
+		const std::wstring& manualLocation = L"",
+		const int autoWeatherIntervalMinutes = 30)
+		: MaxParticles(maxParticles), WindSpeed(windSpeed), ParticleColor(ParticleColor), PartType(partType), StartWithWindows(startWithWindows), AllowHide(allowHide), SimpleSnowHeap(simpleSnowHeap), AutoWeather(autoWeather), ManualLocation(manualLocation),
+		AutoWeatherIntervalMinutes(autoWeatherIntervalMinutes)
 	{
 	}
 };

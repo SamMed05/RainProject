@@ -338,6 +338,7 @@
     <ClInclude Include="RandomGenerator.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SettingsManager.h" />
+    <ClInclude Include="WeatherManager.h" />
     <ClInclude Include="targetver.h" />
     <!-- Included by let-it-rain.rc. Listed here so it is reachable from Solution
          Explorer; the incremental build already picks up changes to it through
@@ -357,6 +358,7 @@
     <ClCompile Include="DisplayData.cpp" />
     <ClCompile Include="loc.cpp" />
     <ClCompile Include="SettingsManager.cpp" />
+    <ClCompile Include="WeatherManager.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="let-it-rain.rc" />

@@ -12,7 +12,8 @@ class OptionsDialog
 public:
 	OptionsDialog(HINSTANCE hInstance, int maxParticles, int windDirection,
 	              COLORREF particleColor, ParticleType partType, bool startWithWindows, bool allowHide,
-	              bool simpleSnowHeap);
+	              bool simpleSnowHeap, bool autoWeather, const std::wstring& manualLocation,
+	              int autoWeatherIntervalMinutes);
 	static void SubscribeToChange(CallBackWindow* subscriber);
 	bool Create();
 	void Show() const;
@@ -20,6 +21,7 @@ public:
 	// DisplayWindow's WM_SETTINGCHANGE rather than our own, so the uxtheme
 	// colour cache is refreshed before anything here reads it.
 	void ApplyTheme() const;
+	void RefreshWeatherStatus();
 	static LRESULT CALLBACK DialogProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
 private:
@@ -33,5 +35,10 @@ private:
 	bool StartWithWindows;
 	bool AllowHide;
 	bool SimpleSnowHeap;
+	bool AutoWeather;
+	std::wstring ManualLocation;
+	int AutoWeatherIntervalMinutes;
+	std::wstring lastStatusText;
+	static constexpr UINT_PTR TIMER_REMOVE_TICK = 2001; // Timer ID for clearing the feedback checkmark
 	static OptionsDialog* pThis;
 };

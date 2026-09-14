@@ -51,6 +51,13 @@ public:
 	void UpdateParticleType(ParticleType partType) override;
 	void UpdateAllowHide(bool allowHide) override;
 	void UpdateSnowHeapMode(bool simpleSnowHeap) override;
+	void UpdateAutoWeather(bool autoWeather) override;
+	void UpdateManualLocation(const std::wstring& location) override;
+
+	void CheckWeatherAndUpdate();
+	void DrawClear();
+
+	void UpdateAutoWeatherInterval(int minutes) override;
 
 	~DisplayWindow() override;
 

@@ -18,6 +18,7 @@
 #include "MathUtil.h"
 #include "Resource.h"
 #include "SettingsManager.h"
+#include "WeatherManager.h"
 
 #ifndef HINST_THISCOMPONENT
 EXTERN_C IMAGE_DOS_HEADER __ImageBase;
@@ -47,7 +48,8 @@ void HR(const HRESULT result)
 enum TIMERS
 {
 	DELAY_TIMER = 1947,
-	INTERVAL_TIMER = 1948  // fallback poll for auto-hide taskbar slide-in/out
+	INTERVAL_TIMER = 1948,  // fallback poll for auto-hide taskbar slide-in/out
+	AUTO_WEATHER_TIMER = 1949
 };
 
 HINSTANCE DisplayWindow::AppInstance = nullptr;
@@ -92,9 +94,11 @@ HRESULT DisplayWindow::Initialize(const HINSTANCE hInstance, const MonitorData& 
 	if (MonitorDat.IsPrimaryDisplay)
 	{
 		pOptionsDlg = new OptionsDialog(AppInstance, GeneralSettings.MaxParticles, GeneralSettings.WindSpeed,
-		                                GeneralSettings.ParticleColor, GeneralSettings.PartType,
-		                                GeneralSettings.StartWithWindows, GeneralSettings.AllowHide,
-		                                GeneralSettings.SimpleSnowHeap);
+								GeneralSettings.ParticleColor, GeneralSettings.PartType,
+								GeneralSettings.StartWithWindows, GeneralSettings.AllowHide,
+								GeneralSettings.SimpleSnowHeap, GeneralSettings.AutoWeather,
+								GeneralSettings.ManualLocation,
+								GeneralSettings.AutoWeatherIntervalMinutes);
 		pOptionsDlg->Create();
 		pAboutDlg = new AboutDialog(AppInstance);
 		pAboutDlg->Create();
@@ -111,6 +115,13 @@ HRESULT DisplayWindow::Initialize(const HINSTANCE hInstance, const MonitorData& 
 	{
 		SetWindowPos(WindowHandle, HWND_NOTOPMOST, 0, 0, 0, 0,
 		             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	}
+
+	if (GeneralSettings.AutoWeather && MonitorDat.IsPrimaryDisplay)
+	{
+		CheckWeatherAndUpdate();
+		SetTimer(WindowHandle, AUTO_WEATHER_TIMER, 
+             GeneralSettings.AutoWeatherIntervalMinutes * 60 * 1000, nullptr);
 	}
 
 	return 0;
@@ -166,6 +177,65 @@ void DisplayWindow::UpdateAllowHide(const bool allowHide)
 			SetWindowPos(WindowHandle, HWND_TOPMOST, 0, 0, 0, 0,
 			             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 		}
+	}
+}
+
+void DisplayWindow::CheckWeatherAndUpdate()
+{
+	if (pOptionsDlg)
+	{
+		// Delegate to the options dialog to update both UI status and particles
+		pOptionsDlg->RefreshWeatherStatus();
+	}
+	else
+	{
+		// Fallback in case options dialog is not instantiated yet
+		WeatherManager::FetchWeatherAsync(GeneralSettings.ManualLocation, [this](const WeatherReport& report)
+		{
+			if (report.success)
+			{
+				if (report.status == WeatherStatus::RAIN) UpdateParticleType(RAIN);
+				else if (report.status == WeatherStatus::SNOW) UpdateParticleType(SNOW);
+				else if (report.status == WeatherStatus::CLEAR) UpdateParticleType(NONE);
+			}
+		});
+	}
+}
+
+void DisplayWindow::UpdateAutoWeather(const bool autoWeather)
+{
+    GeneralSettings.AutoWeather = autoWeather;
+    if (autoWeather)
+    {
+        CheckWeatherAndUpdate();
+        SetTimer(WindowHandle, AUTO_WEATHER_TIMER, 
+                 GeneralSettings.AutoWeatherIntervalMinutes * 60 * 1000, nullptr);
+    }
+    else
+    {
+        KillTimer(WindowHandle, AUTO_WEATHER_TIMER);
+        if (GeneralSettings.PartType == NONE)
+        {
+            UpdateParticleType(RAIN);
+        }
+    }
+}
+
+void DisplayWindow::UpdateAutoWeatherInterval(const int minutes)
+{
+    GeneralSettings.AutoWeatherIntervalMinutes = minutes;
+    if (GeneralSettings.AutoWeather && WindowHandle)
+    {
+        SetTimer(WindowHandle, AUTO_WEATHER_TIMER, minutes * 60 * 1000, nullptr);
+    }
+}
+
+void DisplayWindow::UpdateManualLocation(const std::wstring& location)
+{
+	GeneralSettings.ManualLocation = location;
+	if (GeneralSettings.AutoWeather)
+	{
+		CheckWeatherAndUpdate();
 	}
 }
 
@@ -236,6 +306,13 @@ LRESULT DisplayWindow::WndProc(const HWND hWnd, const UINT message, const WPARAM
 			DisplayWindow* pThis = GetInstanceFromHwnd(hWnd);
 			pThis->HandleTaskBarChange();
 		}
+		// For weather auto-refresh
+		if (wParam == AUTO_WEATHER_TIMER)
+		{
+			DisplayWindow* pThis = GetInstanceFromHwnd(hWnd);
+			if (pThis) pThis->CheckWeatherAndUpdate();
+		}
+		break;
 		break;
 	case WM_TRAYICON:
 		if (lParam == WM_CONTEXTMENU)
@@ -378,6 +455,11 @@ void DisplayWindow::Animate()
 	{
 		UpdateSnowFlakes(deltaSeconds);
 	}
+	else
+	{
+		RainDrops.clear();
+		SnowFlakes.clear();
+	}
 
 	try
 	{
@@ -388,6 +470,10 @@ void DisplayWindow::Animate()
 		else if (GeneralSettings.PartType == SNOW)
 		{
 			DrawSnowFlakes();
+		}
+		else
+		{
+			DrawClear();
 		}
 	}
 	catch (const ComException&)
@@ -856,6 +942,23 @@ void DisplayWindow::DrawSnowFlakes()
 	}
 
 	// Make the swap chain available to the composition engine
+	const HRESULT presentHr = SwapChain->Present(1, 0);
+	if (FAILED(presentHr))
+	{
+		IsDeviceLost = true;
+	}
+}
+
+void DisplayWindow::DrawClear()
+{
+	Dc->BeginDraw();
+	Dc->Clear();
+	const HRESULT endDrawHr = Dc->EndDraw();
+	if (FAILED(endDrawHr))
+	{
+		IsDeviceLost = true;
+		return;
+	}
 	const HRESULT presentHr = SwapChain->Present(1, 0);
 	if (FAILED(presentHr))
 	{

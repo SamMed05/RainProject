@@ -44,6 +44,14 @@ void SettingsManager::CreateINIFile() const
 		iniFilePath.c_str());
 	WritePrivateProfileString(L"Settings", L"SimpleSnowHeap", std::to_wstring(defaultSetting.SimpleSnowHeap).c_str(),
 		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"AutoWeather", std::to_wstring(defaultSetting.AutoWeather).c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"ManualLocation", defaultSetting.ManualLocation.c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"ManualLocation", defaultSetting.ManualLocation.c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"AutoWeatherInterval", 
+		std::to_wstring(defaultSetting.AutoWeatherIntervalMinutes).c_str(), iniFilePath.c_str());
 }
 
 SettingsManager* SettingsManager::GetInstance()
@@ -83,6 +91,17 @@ void SettingsManager::ReadSettings(Setting& setting) const
 	setting.SimpleSnowHeap = GetPrivateProfileInt(L"Settings", L"SimpleSnowHeap", defaultSetting.SimpleSnowHeap,
 	                                              iniFilePath.c_str()) != 0;
 
+	setting.AutoWeather = GetPrivateProfileInt(L"Settings", L"AutoWeather", defaultSetting.AutoWeather,
+	                                          iniFilePath.c_str()) != 0;
+
+	wchar_t locBuffer[256] = {};
+	GetPrivateProfileString(L"Settings", L"ManualLocation", defaultSetting.ManualLocation.c_str(),
+		locBuffer, 256, iniFilePath.c_str());
+	setting.ManualLocation = locBuffer;
+
+	setting.AutoWeatherIntervalMinutes = GetPrivateProfileInt(L"Settings", 
+    L"AutoWeatherInterval", defaultSetting.AutoWeatherIntervalMinutes, iniFilePath.c_str());
+
 	// Update missing values in INI file
 	WriteSettings(setting);
 }
@@ -102,6 +121,14 @@ void SettingsManager::WriteSettings(const Setting& setting) const
 		iniFilePath.c_str());
 	WritePrivateProfileString(L"Settings", L"SimpleSnowHeap", std::to_wstring(setting.SimpleSnowHeap).c_str(),
 		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"AutoWeather", std::to_wstring(setting.AutoWeather).c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"ManualLocation", setting.ManualLocation.c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"ManualLocation", setting.ManualLocation.c_str(),
+		iniFilePath.c_str());
+	WritePrivateProfileString(L"Settings", L"AutoWeatherInterval", 
+		std::to_wstring(setting.AutoWeatherIntervalMinutes).c_str(), iniFilePath.c_str());
 }
 
 bool SettingsManager::IsStartupEnabled()

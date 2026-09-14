@@ -13,4 +13,7 @@ public:
 	virtual void UpdateParticleType(ParticleType partType) = 0;
 	virtual void UpdateAllowHide(bool allowHide) = 0;
 	virtual void UpdateSnowHeapMode(bool simpleSnowHeap) = 0;
+	virtual void UpdateAutoWeather(bool autoWeather) = 0;
+	virtual void UpdateManualLocation(const std::wstring& location) = 0;
+	virtual void UpdateAutoWeatherInterval(int minutes) = 0;
 };
